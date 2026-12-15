@@ -98,7 +98,7 @@ func GetLocations(gameParams GameParams, wikiConfig setup.WikiConfig) (locations
 		return locations, err
 	}
 
-	condition := fmt.Sprintf("Category:%s Locations", game.Name)
+	conditions := []string{fmt.Sprintf("%s:+", game.Name), "Object type::location"}
 	if protagCategory != "" {
 		condition += "|" + protagCategory
 	}
