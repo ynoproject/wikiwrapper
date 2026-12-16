@@ -98,15 +98,15 @@ func GetLocations(gameParams GameParams, wikiConfig setup.WikiConfig) (locations
 		return locations, err
 	}
 
-	condition := []string{fmt.Sprintf("%s:+", game.Name), "Object type::location"}
+	conditions := []string{fmt.Sprintf("%s:+", game.Name), "Object type::location"}
 	if protagCategory != "" {
-		condition += "|" + protagCategory
+		conditions = append(conditions, protagCategory)
 	}
 	printouts := []string{"Has location image", "Header background color", "Header font color", "Has primary author", "Has contributing author", "Japanese name", "Has BGM", "Map IDs", "Has location map", "Version added", "Versions updated", "Version removed", "Version gaps"}
 
 	parameters := params.Values{
 		"action":      "askargs",
-		"conditions":  condition,
+		"conditions":  strings.Join(conditions, "|"),
 		"printouts":   strings.Join(printouts, "|"),
 		"parameters":  "limit=250",
 		"format":      "json",
