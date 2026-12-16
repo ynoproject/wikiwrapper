@@ -49,16 +49,16 @@ func GetLocations(gameParams GameParams, wikiConfig setup.WikiConfig) (locations
 		return locations, errors.New("game not supported")
 	}
 
-	protagCategories := game.Protagonists
-	hasMultipleProtags := len(protagCategories) > 0
+	protagConditions := game.Protagonists
+	hasMultipleProtags := len(protagConditions) > 0
 
 	if !hasMultipleProtags && gameParams.Protag != "" {
 		return locations, errors.New("game has only one protagonist")
 	}
 
 	if hasMultipleProtags && len(gameParams.Protag) == 0 {
-		acceptedProtags := make([]string, 0, len(protagCategories))
-		for protag := range protagCategories {
+		acceptedProtags := make([]string, 0, len(protagConditions))
+		for protag := range protagConditions {
 			acceptedProtags = append(acceptedProtags, protag)
 		}
 		locations = &Locations{
@@ -80,13 +80,13 @@ func GetLocations(gameParams GameParams, wikiConfig setup.WikiConfig) (locations
 		Protags: responseProtags,
 	}
 
-	protagCategory := ""
+	protagCondition := ""
 	if hasMultipleProtags && gameParams.Protag != "" {
-		protagCategory, ok = protagCategories[gameParams.Protag]
+		protagCondition, ok = protagConditions[gameParams.Protag]
 
 		if !ok {
-			acceptedProtags := make([]string, 0, len(protagCategories))
-			for protag := range protagCategories {
+			acceptedProtags := make([]string, 0, len(protagConditions))
+			for protag := range protagConditions {
 				acceptedProtags = append(acceptedProtags, protag)
 			}
 			return locations, fmt.Errorf("protagonist does not exist or is misspelled (accepted values are: %v)", acceptedProtags)
@@ -99,25 +99,25 @@ func GetLocations(gameParams GameParams, wikiConfig setup.WikiConfig) (locations
 	}
 
 	conditions := []string{fmt.Sprintf("%s:+", game.Name), "Object type::location"}
-	if protagCategory != "" {
-		conditions = append(conditions, protagCategory)
+	if protagCondition != "" {
+		conditions = append(conditions, protagCondition)
 	}
-	printouts := []string{"Has location image", "Header background color", "Header font color", "Has primary author", "Has contributing author", "Japanese name", "Has BGM", "Map IDs", "Has location map", "Version added", "Versions updated", "Version removed", "Version gaps"}
+	printouts := []string{"Location title", "Has location image", "Header background color", "Header font color", "Has primary author", "Has contributing author", "Japanese name", "Has BGM", "Map IDs", "Has location map", "Version added", "Versions updated", "Version removed", "Version gaps"}
+
+	askParams := []string{"limit=250"}
+	if gameParams.ContinueKey != "" {
+		askParams = append(askParams, fmt.Sprintf("offset=%s", gameParams.ContinueKey))
+	}
 
 	parameters := params.Values{
 		"action":      "askargs",
 		"conditions":  strings.Join(conditions, "|"),
 		"printouts":   strings.Join(printouts, "|"),
-		"parameters":  "limit=250",
+		"parameters":  strings.Join(askParams, "|"),
 		"format":      "json",
 		"api_version": "3",
 	}
 
-	if gameParams.ContinueKey != "" {
-		offset := fmt.Sprintf("|offset=%s", gameParams.ContinueKey)
-		currentParams := parameters.Get("parameters")
-		parameters.Set("parameters", currentParams+offset)
-	}
 
 	query, err := client.Get(parameters)
 	if err != nil {
@@ -142,6 +142,10 @@ func GetLocations(gameParams GameParams, wikiConfig setup.WikiConfig) (locations
 			}
 
 			location, err := processLocation(game.Name, value)
+			if errors.Is(err, errNoLocationTitle) {
+				log.Print("SERVER", err.Error())
+				continue
+			}
 			if err != nil {
 				return locations, err
 			}
@@ -163,16 +167,16 @@ func GetConnections(gameParams GameParams, wikiConfig setup.WikiConfig) (connect
 		return connections, errors.New("game not supported")
 	}
 
-	protagCategories := game.Protagonists
-	hasMultipleProtags := len(protagCategories) > 0
+	protagConditions := game.Protagonists
+	hasMultipleProtags := len(protagConditions) > 0
 
 	if !hasMultipleProtags && gameParams.Protag != "" {
 		return connections, errors.New("game has only one protagonist")
 	}
 
 	if hasMultipleProtags && len(gameParams.Protag) == 0 {
-		acceptedProtags := make([]string, 0, len(protagCategories))
-		for protag := range protagCategories {
+		acceptedProtags := make([]string, 0, len(protagConditions))
+		for protag := range protagConditions {
 			acceptedProtags = append(acceptedProtags, protag)
 		}
 		return connections, fmt.Errorf("game has multiple protagonists, please specify one (accepted values are: %v)", acceptedProtags)
@@ -182,13 +186,13 @@ func GetConnections(gameParams GameParams, wikiConfig setup.WikiConfig) (connect
 		Game: gameParams.GameCode,
 	}
 
-	protagCategory := ""
+	protagCondition := ""
 	if hasMultipleProtags && gameParams.Protag != "" {
-		protagCategory, ok = protagCategories[gameParams.Protag]
+		protagCondition, ok = protagConditions[gameParams.Protag]
 
 		if !ok {
-			acceptedProtags := make([]string, 0, len(protagCategories))
-			for protag := range protagCategories {
+			acceptedProtags := make([]string, 0, len(protagConditions))
+			for protag := range protagConditions {
 				acceptedProtags = append(acceptedProtags, protag)
 			}
 			return connections, fmt.Errorf("protagonist does not exist or is misspelled (accepted values are: %v)", acceptedProtags)
@@ -200,25 +204,26 @@ func GetConnections(gameParams GameParams, wikiConfig setup.WikiConfig) (connect
 		return connections, err
 	}
 
-	conditions := []string{fmt.Sprintf("%s:+", game.Name), "Is subobject type::connection"}
-	if protagCategory != "" {
-		conditions = append(conditions, fmt.Sprintf("-Has subobject::<q>[[%s]]</q>", protagCategory))
+	var askQuery strings.Builder;
+	fmt.Fprintf(&askQuery, "[[%s:+]][[Is subobject type::connection]]", game.Name)
+	if protagCondition != "" {
+		fmt.Fprintf(&askQuery, "[[Connection/Origin.%s]]", protagCondition)
 	}
-	printouts := []string{"Connection/Origin", "Connection/Location", "Connection/Attribute", "Connection/Unlock conditions", "Connection/Effects needed", "Connection/Season available", "Connection/Chance percentage", "Connection/Chance description", "Connection/Is removed"}
+	printouts := []string{"Connection/Origin.Location title=Origin title", "Connection/Location.Location title=Destination title", "Connection/Attribute", "Connection/Unlock conditions", "Connection/Effects needed", "Connection/Season available", "Connection/Chance percentage", "Connection/Chance description", "Connection/Is removed"}
+	for _, printout := range printouts {
+		fmt.Fprintf(&askQuery, "|?%s", printout)
+	}
+	askQuery.WriteString("|limit=500")
+	if gameParams.ContinueKey != "" {
+		fmt.Fprintf(&askQuery, "|offset=%s", gameParams.ContinueKey)
+	}
 
+	// askargs cannot chain printouts
 	parameters := params.Values{
-		"action":      "askargs",
-		"conditions":  strings.Join(conditions, "|"),
-		"printouts":   strings.Join(printouts, "|"),
-		"parameters":  "limit=500",
+		"action":      "ask",
+		"query":       askQuery.String(),
 		"format":      "json",
 		"api_version": "3",
-	}
-
-	if gameParams.ContinueKey != "" {
-		offset := fmt.Sprintf("|offset=%s", gameParams.ContinueKey)
-		currentParams := parameters.Get("parameters")
-		parameters.Set("parameters", currentParams+offset)
 	}
 
 	query, err := client.Get(parameters)
@@ -314,12 +319,9 @@ func GetMaps(gameCode string, locationTitle string, wikiConfig setup.WikiConfig)
 		return locationMaps, err
 	}
 
-	conditions := fmt.Sprintf("%s:%s", game.Name, locationTitle)
-	printouts := "Has location map"
-
 	parameters := params.Values{
-		"conditions":  conditions,
-		"printouts":   printouts,
+		"conditions":  fmt.Sprintf("%s:+|Location title::%s", game.Name, locationTitle),
+		"printouts":   "Has location map",
 		"format":      "json",
 		"api_version": "3",
 	}
@@ -419,19 +421,18 @@ func GetImages(gameParams GameParams, wikiConfig setup.WikiConfig) (images *Loca
 		Game: gameParams.GameCode,
 	}
 
-	parameters := params.Values{
-		"action":      "query",
-		"format":      "json",
-		"list":        "categorymembers",
-		"cmtitle":     fmt.Sprintf("Category:%s Locations", game.Name),
-		"cmprop":      "title",
-		"cmnamespace": game.Namespace,
-		"cmlimit":     "50",
+	queryParams := "limit=50"
+	if gameParams.ContinueKey != "" {
+		queryParams += "|offset=" + gameParams.ContinueKey
 	}
 
-	if gameParams.ContinueKey != "" {
-		parameters.Set("continue", "-||")
-		parameters.Set("cmcontinue", gameParams.ContinueKey)
+	parameters := params.Values{
+		"action":      "askargs",
+		"conditions":  fmt.Sprintf("%s:+|Object type::location", game.Name),
+		"printouts":   "Location title",
+		"parameters":  queryParams,
+		"format":      "json",
+		"api_version": "3",
 	}
 
 	client, err := createClient()
@@ -444,96 +445,114 @@ func GetImages(gameParams GameParams, wikiConfig setup.WikiConfig) (images *Loca
 		return images, err
 	}
 
-	continueKey, err := query.GetString("continue", "cmcontinue")
+	continueKey, err := query.GetNumber("query-continue-offset")
 	if err == nil {
-		images.ContinueKey = continueKey
+		images.ContinueKey = string(continueKey)
 	}
 
-	pagesToProcess, err := query.GetObjectArray("query", "categorymembers")
+	locationsToProcess, err := query.GetObjectArray("query", "results")
+	if err != nil {
+		return images, err
+	}
 
-	for _, pageToProcess := range pagesToProcess {
-		pageTitle, err := pageToProcess.GetString("title")
-		if err != nil {
-			return images, err
-		}
-
-		title := strings.Split(pageTitle, ":")[1]
-		pageImage := &LocationImage{
-			Title: title,
-			Game:  gameParams.GameCode,
-		}
-
-		parameters := params.Values{
-			"action":      "query",
-			"format":      "json",
-			"prop":        "imageinfo",
-			"list":        "",
-			"titles":      pageTitle,
-			"generator":   "images",
-			"iiprop":      "size|url",
-			"iiurlwidth":  "320",
-			"iiurlheight": "240",
-			"gimlimit":    "max",
-		}
-
-		results, err := client.Get(parameters)
-		if err != nil {
-			return images, err
-		}
-
-		pageImagesToProcess, err := results.GetObjectArray("query", "pages")
-		if err != nil {
-			return images, err
-		}
-
-		for _, pageImageToProcess := range pageImagesToProcess {
-			imageInfoToProcess, err := pageImageToProcess.GetObjectArray("imageinfo")
-			if err != nil {
+	for _, locationToProcess := range locationsToProcess {
+		for pageTitle, value := range locationToProcess.Map() {
+			// A subobject's images are embedded in its parent page.
+			if strings.Contains(pageTitle, "#") {
 				continue
 			}
 
-			for _, imageInfo := range imageInfoToProcess {
-				image := &Image{}
-				url, err := imageInfo.GetString("url")
-				if err != nil {
-					return images, err
-				}
-
-				width, err := imageInfo.GetNumber("width")
-				if err != nil {
-					return images, err
-				}
-
-				height, err := imageInfo.GetNumber("height")
-				if err != nil {
-					return images, err
-				}
-
-				thumburl, err := imageInfo.GetString("thumburl")
-				if err == nil {
-					image.Url = thumburl
-				} else {
-					image.Url = url
-				}
-
-				thumbwidth, err := imageInfo.GetNumber("thumbwidth")
-				if err == nil {
-					image.Width = thumbwidth
-				} else {
-					image.Width = width
-				}
-
-				thumbheight, err := imageInfo.GetNumber("thumbheight")
-				if err == nil {
-					image.Height = thumbheight
-				} else {
-					image.Height = height
-				}
-
-				pageImage.Images = append(pageImage.Images, image)
+			location, err := value.Object()
+			if err != nil {
+				return images, err
 			}
+
+			title, err := locationTitle(location)
+			if errors.Is(err, errNoLocationTitle) {
+				log.Print("SERVER", err.Error())
+				continue
+			}
+			if err != nil {
+				return images, err
+			}
+
+			pageImage := &LocationImage{
+				Title: title,
+				Game:  gameParams.GameCode,
+			}
+
+			parameters := params.Values{
+				"action":      "query",
+				"format":      "json",
+				"prop":        "imageinfo",
+				"list":        "",
+				"titles":      pageTitle,
+				"generator":   "images",
+				"iiprop":      "size|url",
+				"iiurlwidth":  "320",
+				"iiurlheight": "240",
+				"gimlimit":    "max",
+			}
+
+			results, err := client.Get(parameters)
+			if err != nil {
+				return images, err
+			}
+
+			pageImagesToProcess, err := results.GetObjectArray("query", "pages")
+			if err != nil {
+				return images, err
+			}
+
+			for _, pageImageToProcess := range pageImagesToProcess {
+				imageInfoToProcess, err := pageImageToProcess.GetObjectArray("imageinfo")
+				if err != nil {
+					continue
+				}
+
+				for _, imageInfo := range imageInfoToProcess {
+					image := &Image{}
+					url, err := imageInfo.GetString("url")
+					if err != nil {
+						return images, err
+					}
+
+					width, err := imageInfo.GetNumber("width")
+					if err != nil {
+						return images, err
+					}
+
+					height, err := imageInfo.GetNumber("height")
+					if err != nil {
+						return images, err
+					}
+
+					thumburl, err := imageInfo.GetString("thumburl")
+					if err == nil {
+						image.Url = thumburl
+					} else {
+						image.Url = url
+					}
+
+					thumbwidth, err := imageInfo.GetNumber("thumbwidth")
+					if err == nil {
+						image.Width = thumbwidth
+					} else {
+						image.Width = width
+					}
+
+					thumbheight, err := imageInfo.GetNumber("thumbheight")
+					if err == nil {
+						image.Height = thumbheight
+					} else {
+						image.Height = height
+					}
+
+					pageImage.Images = append(pageImage.Images, image)
+				}
+			}
+			images.LocationImages = append(images.LocationImages, pageImage)
 		}
-		images.LocationImages = append(images.LocationImages, pageImage)
 	}
 	return images, err
 }
@@ -544,13 +563,10 @@ func processLocation(gameCode string, value *jason.Object) (location *Location, 
 		return nil, err
 	}
 
-	fulltext, err := value.GetString("fulltext")
+	title, err := locationTitle(value)
 	if err != nil {
-		log.Print("SERVER", "fulltext", err.Error())
 		return nil, err
 	}
-
-	title := strings.Split(fulltext, ":")[1]
 
 	location = &Location{
 		Title:           title,
@@ -804,37 +820,16 @@ func processConnection(gameCode string, value *jason.Object) (connection *Connec
 		return connection, err
 	}
 
-	var origin string
-	var destination string
-
-	connectionOrigin, err := printouts.GetObjectArray("Connection/Origin")
-
+	originTitles, err := printouts.GetStringArray("Origin title")
 	if err != nil {
 		log.Print("SERVER", "origin", err.Error())
 		return connection, err
 	}
 
-	if len(connectionOrigin) > 0 {
-		originText, err := connectionOrigin[0].GetString("fulltext")
-		if err != nil {
-			log.Print("SERVER", "origin", err.Error())
-			return connection, err
-		}
-		origin = strings.Split(originText, ":")[1]
-	}
-
-	connectionDestination, err := printouts.GetObjectArray("Connection/Location")
+	destinationTitles, err := printouts.GetStringArray("Destination title")
 	if err != nil {
+		log.Print("SERVER", "destination", err.Error())
 		return connection, err
-	}
-
-	if len(connectionDestination) > 0 {
-		destinationText, err := connectionDestination[0].GetString("fulltext")
-		if err != nil {
-			log.Print("SERVER", "destination", err.Error())
-			return connection, err
-		}
-		destination = strings.Split(destinationText, ":")[1]
 	}
 
 	attributes, err := printouts.GetStringArray("Connection/Attribute")
@@ -881,8 +876,8 @@ func processConnection(gameCode string, value *jason.Object) (connection *Connec
 
 	connection = &Connection{
 		Game:        gameCode,
-		Origin:      origin,
-		Destination: destination,
+		Origin:      firstOrEmpty(originTitles),
+		Destination: firstOrEmpty(destinationTitles),
 		Attributes:  attributes,
 	}
 
@@ -991,4 +986,29 @@ func processVendingMachine(gameCode string, value *jason.Object) (vendingMachine
 	}
 
 	return vendingMachine, err
+}
+
+func firstOrEmpty(values []string) string {
+	if len(values) == 0 {
+		return ""
+	}
+	return values[0]
+}
+
+var errNoLocationTitle = errors.New("no Location title")
+
+func locationTitle(location *jason.Object) (string, error) {
+	fulltext, err := location.GetString("fulltext")
+	if err != nil {
+		return "", err
+	}
+
+	titles, err := location.GetStringArray("printouts", "Location title")
+	if err != nil {
+		return "", err
+	}
+	if len(titles) == 0 {
+		return "", fmt.Errorf("%s: %w", fulltext, errNoLocationTitle)
+	}
+	return titles[0], nil
 }
