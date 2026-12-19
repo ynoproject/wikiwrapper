@@ -102,7 +102,10 @@ func GetLocations(gameParams GameParams, wikiConfig setup.WikiConfig) (locations
 	if protagCondition != "" {
 		conditions = append(conditions, protagCondition)
 	}
-	printouts := []string{"Location title", "Has location image", "Header background color", "Header font color", "Has primary author", "Has contributing author", "Japanese name", "Has BGM", "Map IDs", "Has location map", "Version added", "Versions updated", "Version removed", "Version gaps"}
+	printouts := []string{
+		"Location title", "Has location image", "Header background color", "Header font color", "Has primary author",
+		"Has contributing author", "Japanese name", "Has BGM", "Map IDs", "Has location map", "Version added",
+		"Versions updated", "Version removed", "Version gaps"}
 
 	askParams := []string{"limit=250"}
 	if gameParams.ContinueKey != "" {
@@ -117,7 +120,6 @@ func GetLocations(gameParams GameParams, wikiConfig setup.WikiConfig) (locations
 		"format":      "json",
 		"api_version": "3",
 	}
-
 
 	query, err := client.Get(parameters)
 	if err != nil {
@@ -204,12 +206,15 @@ func GetConnections(gameParams GameParams, wikiConfig setup.WikiConfig) (connect
 		return connections, err
 	}
 
-	var askQuery strings.Builder;
+	var askQuery strings.Builder
 	fmt.Fprintf(&askQuery, "[[%s:+]][[Is subobject type::connection]]", game.Name)
 	if protagCondition != "" {
 		fmt.Fprintf(&askQuery, "[[Connection/Origin.%s]]", protagCondition)
 	}
-	printouts := []string{"Connection/Origin.Location title=Origin title", "Connection/Location.Location title=Destination title", "Connection/Attribute", "Connection/Unlock conditions", "Connection/Effects needed", "Connection/Season available", "Connection/Chance percentage", "Connection/Chance description", "Connection/Is removed"}
+	printouts := []string{
+		"Connection/Origin.Location title=Origin title", "Connection/Location.Location title=Destination title", "Connection/Attribute",
+		"Connection/Unlock conditions", "Connection/Effects needed", "Connection/Season available", "Connection/Chance percentage",
+		"Connection/Chance description", "Connection/Is removed"}
 	for _, printout := range printouts {
 		fmt.Fprintf(&askQuery, "|?%s", printout)
 	}
@@ -307,6 +312,8 @@ func GetAuthors(gameCode string, wikiConfig setup.WikiConfig) (authors []*Author
 	return authors, err
 }
 
+var ErrLocationAmbiguous = errors.New("location title matches several locations")
+
 func GetMaps(gameCode string, locationTitle string, wikiConfig setup.WikiConfig) (locationMaps []*LocationMap, err error) {
 	locationMaps = []*LocationMap{}
 	game, ok := wikiConfig.Games[gameCode]
@@ -320,46 +327,49 @@ func GetMaps(gameCode string, locationTitle string, wikiConfig setup.WikiConfig)
 	}
 
 	parameters := params.Values{
+		"action":      "askargs",
 		"conditions":  fmt.Sprintf("%s:+|Location title::%s", game.Name, locationTitle),
 		"printouts":   "Has location map",
+		"parameters":  "limit=2",
 		"format":      "json",
 		"api_version": "3",
 	}
 
-	results := NewSmwQuery(client, parameters)
-	locationsToProcess, err := fetchAllResultsFromSmwQuery(results)
+	query, err := client.Get(parameters)
 	if err != nil {
 		return locationMaps, err
 	}
 
+	locationsToProcess, err := query.GetObjectArray("query", "results")
+	if err != nil {
+		return locationMaps, err
+	}
+
+	var locations []*jason.Object
 	for _, locationToProcess := range locationsToProcess {
 		for _, value := range locationToProcess.Map() {
-			value, err := value.Object()
+			location, err := value.Object()
 			if err != nil {
 				return locationMaps, err
 			}
-
-			printouts, err := value.GetObject("printouts")
-			if err != nil {
-				return nil, err
-			}
-
-			locationMapObjects, err := printouts.GetObjectArray("Has location map")
-			if err != nil {
-				log.Print("SERVER", "locationMaps", err.Error())
-				return nil, err
-			}
-
-			maps, err := processLocationMaps(locationMapObjects)
-			if err != nil {
-				log.Print("SERVER", "locationMaps", err.Error())
-				return nil, err
-			}
-
-			locationMaps = maps
+			locations = append(locations, location)
 		}
 	}
-	return locationMaps, err
+
+	if len(locations) == 0 {
+		return locationMaps, nil
+	}
+	if len(locations) > 1 {
+		return locationMaps, ErrLocationAmbiguous
+	}
+
+	locationMapObjects, err := locations[0].GetObjectArray("printouts", "Has location map")
+	if err != nil {
+		log.Print("SERVER", "locationMaps", err.Error())
+		return nil, err
+	}
+
+	return processLocationMaps(locationMapObjects)
 }
 
 func GetVendingMachines(gameCode string, wikiConfig setup.WikiConfig) (vendingMachines []*VendingMachine, err error) {
