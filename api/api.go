@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"log"
 	"net"
 	"net/http"
@@ -198,6 +199,10 @@ func handleMaps(w http.ResponseWriter, r *http.Request) {
 	}
 
 	maps, err := common.GetMaps(gameParam, locationParam, config)
+	if errors.Is(err, common.ErrLocationAmbiguous) {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
